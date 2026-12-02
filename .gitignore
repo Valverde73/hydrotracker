@@ -1,0 +1,19 @@
+# Gradle & Android build outputs
+.gradle/
+build/
+app/build/
+captures/
+.cxx/
+
+# Local environment & IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Generated binaries
+*.apk
+*.ap_
+*.aab
+*.dex
