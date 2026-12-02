@@ -20,6 +20,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    base {
+        archivesName.set("HydroTrack")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
