@@ -14,6 +14,12 @@ interface DrinkPresetDao {
     @Query("SELECT * FROM drink_presets ORDER BY id ASC")
     fun observeAll(): Flow<List<DrinkPresetEntity>>
 
+    @Query("SELECT * FROM drink_presets ORDER BY id ASC")
+    suspend fun getAllSnapshot(): List<DrinkPresetEntity>
+
+    @Query("SELECT * FROM drink_presets WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): DrinkPresetEntity?
+
     @Query("SELECT COUNT(*) FROM drink_presets")
     suspend fun getCount(): Int
 

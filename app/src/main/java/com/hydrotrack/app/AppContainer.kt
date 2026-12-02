@@ -11,7 +11,7 @@ import com.hydrotrack.app.domain.usecase.CalculateStreakUseCase
 import com.hydrotrack.app.domain.usecase.ShouldSendHydrationReminderUseCase
 import com.hydrotrack.app.notifications.HydrationNotificationHelper
 import com.hydrotrack.app.notifications.HydrationReminderScheduler
-import com.hydrotrack.app.widget.HydroWidgetUpdater
+import com.hydrotrack.app.widget.WidgetUpdater
 
 class AppContainer(context: Context) {
 
@@ -45,7 +45,7 @@ class AppContainer(context: Context) {
             calculateStreak = calculateStreakUseCase,
             onHydrationDataChanged = {
                 runCatching {
-                    HydroWidgetUpdater.refreshAll(appContext)
+                    WidgetUpdater.updateAllWidgets(appContext)
                 }
             }
         )

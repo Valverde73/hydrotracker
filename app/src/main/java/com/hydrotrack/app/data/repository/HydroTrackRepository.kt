@@ -17,6 +17,7 @@ import com.hydrotrack.app.domain.model.WidgetHydrationSnapshot
 import com.hydrotrack.app.domain.usecase.CalculateDailyGoalUseCase
 import com.hydrotrack.app.domain.usecase.CalculateHydrationUseCase
 import com.hydrotrack.app.domain.usecase.CalculateStreakUseCase
+import com.hydrotrack.app.widget.WidgetPresetMapper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -280,6 +281,44 @@ class HydroTrackRepository(
         return id
     }
 
+    suspend fun logPresetById(
+        presetId: Long,
+        today: LocalDate = LocalDate.now(),
+        timestamp: Long = System.currentTimeMillis()
+    ): Long? {
+        ensureInitializedForToday(today)
+        val entity = drinkPresetDao.getById(presetId) ?: return null
+        val components = converters.toDrinkComponents(entity.componentsJson)
+        val totals = calculateHydration(components)
+        val id = intakeLogDao.insert(
+            IntakeLogEntity(
+                date = today.toString(),
+                timestamp = timestamp,
+                drinkName = entity.name,
+                totalVolumeMl = totals.totalVolumeMl,
+                effectiveHydrationMl = totals.effectiveHydrationMl
+            )
+        )
+        onHydrationDataChanged()
+        return id
+    }
+
+    suspend fun getPresetsSnapshot(): List<DrinkPreset> {
+        ensureInitializedForToday(LocalDate.now())
+        return drinkPresetDao.getAllSnapshot().map { entity ->
+            val components = converters.toDrinkComponents(entity.componentsJson)
+            val totals = calculateHydration(components)
+            DrinkPreset(
+                id = entity.id,
+                name = entity.name,
+                iconName = entity.iconName,
+                components = components,
+                totalVolumeMl = totals.totalVolumeMl,
+                effectiveHydrationMl = totals.effectiveHydrationMl
+            )
+        }
+    }
+
     suspend fun logQuickWaterIntake(
         volumeMl: Int,
         today: LocalDate = LocalDate.now(),
@@ -334,12 +373,15 @@ class HydroTrackRepository(
             effectiveByDate = effectiveByDate
         )
 
+        val presetSlots = WidgetPresetMapper.mapToSlots(getPresetsSnapshot(), maxSlots = 4)
+
         return WidgetHydrationSnapshot(
             dateKey = dateKey,
             effectiveHydrationMl = effectiveMl,
             totalVolumeMl = totalMl,
             targetMl = targetMl,
-            streakDays = streakDays
+            streakDays = streakDays,
+            presetSlots = presetSlots
         )
     }
 
@@ -363,7 +405,7 @@ class HydroTrackRepository(
     ): Long {
         val sanitizedName = name.trim()
         val componentsJson = converters.fromDrinkComponents(components)
-        return if (id == null || id <= 0L) {
+        val savedId = if (id == null || id <= 0L) {
             drinkPresetDao.insert(
                 DrinkPresetEntity(
                     name = sanitizedName,
@@ -382,10 +424,13 @@ class HydroTrackRepository(
             )
             id
         }
+        onHydrationDataChanged()
+        return savedId
     }
 
     suspend fun deletePreset(id: Long) {
         drinkPresetDao.deleteById(id)
+        onHydrationDataChanged()
     }
 
     private fun defaultPresetEntities(): List<DrinkPresetEntity> {

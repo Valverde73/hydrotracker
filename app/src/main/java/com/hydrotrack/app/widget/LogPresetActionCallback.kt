@@ -6,15 +6,15 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import com.hydrotrack.app.HydroTrackApp
 
-class AddWaterActionCallback : ActionCallback {
+class LogPresetActionCallback : ActionCallback {
 
     override suspend fun onAction(
         context: Context,
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
-        val volumeMl = parameters[HydroWidgetKeys.PARAM_VOLUME_ML] ?: return
+        val presetId = parameters[HydroWidgetKeys.PARAM_PRESET_ID] ?: return
         val repository = (context.applicationContext as HydroTrackApp).container.repository
-        repository.logQuickWaterIntake(volumeMl = volumeMl)
+        repository.logPresetById(presetId = presetId)
     }
 }
