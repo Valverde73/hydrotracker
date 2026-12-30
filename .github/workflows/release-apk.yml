@@ -60,17 +60,34 @@ jobs:
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Run unit tests and build debug APK
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [[ -z "${KEYSTORE_BASE64}" ]]; then
+            echo "::error::Missing KEYSTORE_BASE64 secret. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in repository secrets."
+            exit 1
+          fi
+          printf '%s' "${KEYSTORE_BASE64}" | tr -d '\n\r ' | base64 --decode > "${RUNNER_TEMP}/hydrotrack-release.jks"
+          test -s "${RUNNER_TEMP}/hydrotrack-release.jks"
+
+      - name: Run unit tests and build signed release APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/hydrotrack-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
-          ./gradlew testDebugUnitTest assembleDebug \
+          ./gradlew testDebugUnitTest assembleRelease \
             -PversionName="${{ steps.version.outputs.name }}" \
             -PversionCode="${{ steps.version.outputs.code }}"
 
       - name: Verify APK output
         run: |
-          test -f app/build/outputs/apk/debug/HydroTrack-debug.apk
-          ls -lh app/build/outputs/apk/debug/HydroTrack-debug.apk
+          test -f app/build/outputs/apk/release/HydroTrack-release.apk
+          ls -lh app/build/outputs/apk/release/HydroTrack-release.apk
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -79,4 +96,9 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: HydroTrack ${{ steps.version.outputs.tag }}
           generate_release_notes: true
-          files: app/build/outputs/apk/debug/HydroTrack-debug.apk
+          files: app/build/outputs/apk/release/HydroTrack-release.apk
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/hydrotrack-release.jks"

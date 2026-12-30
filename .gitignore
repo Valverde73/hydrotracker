@@ -17,3 +17,8 @@ Thumbs.db
 *.ap_
 *.aab
 *.dex
+
+# Signing keystores & local secrets
+*.jks
+*.keystore
+keystore.properties
