@@ -15,6 +15,10 @@ class LogPresetActionCallback : ActionCallback {
     ) {
         val presetId = parameters[HydroWidgetKeys.PARAM_PRESET_ID] ?: return
         val repository = (context.applicationContext as HydroTrackApp).container.repository
-        repository.logPresetById(presetId = presetId)
+        val loggedId = repository.logPresetById(presetId = presetId)
+        if (loggedId == null) {
+            repository.syncWidgetSlotsWithAvailablePresets()
+            WidgetUpdater.updateAllWidgets(context)
+        }
     }
 }

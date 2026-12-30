@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.hydrotrack.app.domain.model.UserPreferences
+import com.hydrotrack.app.widget.WidgetPresetMapper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -19,9 +20,11 @@ private val Context.hydroTrackDataStore: DataStore<Preferences> by preferencesDa
     name = "hydrotrack_preferences"
 )
 
-class UserPreferencesDataStore(
-    private val context: Context
+class UserPreferencesDataStore internal constructor(
+    private val dataStore: DataStore<Preferences>
 ) {
+    constructor(context: Context) : this(context.hydroTrackDataStore)
+
     private object Keys {
         val IS_ONBOARDING_COMPLETED = booleanPreferencesKey("is_onboarding_completed")
         val PRESETS_SEEDED = booleanPreferencesKey("presets_seeded")
@@ -35,9 +38,10 @@ class UserPreferencesDataStore(
         val NOTIFICATION_END_TIME = stringPreferencesKey("notification_end_time")
         val NOTIFICATION_INTERVAL_MINUTES = intPreferencesKey("notification_interval_minutes")
         val LAST_REMINDER_SENT_MILLIS = longPreferencesKey("last_reminder_sent_millis")
+        val WIDGET_PRESET_IDS = stringPreferencesKey("widget_preset_ids")
     }
 
-    val userPreferencesFlow: Flow<UserPreferences> = context.hydroTrackDataStore.data.map { prefs ->
+    val userPreferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
         UserPreferences(
             isOnboardingCompleted = prefs[Keys.IS_ONBOARDING_COMPLETED] ?: false,
             weightKg = prefs[Keys.WEIGHT_KG] ?: 70f,
@@ -48,18 +52,19 @@ class UserPreferencesDataStore(
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: false,
             notificationStartTime = prefs[Keys.NOTIFICATION_START_TIME] ?: "08:30",
             notificationEndTime = prefs[Keys.NOTIFICATION_END_TIME] ?: "22:00",
-            notificationIntervalMinutes = prefs[Keys.NOTIFICATION_INTERVAL_MINUTES] ?: 90
+            notificationIntervalMinutes = prefs[Keys.NOTIFICATION_INTERVAL_MINUTES] ?: 90,
+            widgetPresetIds = WidgetPresetMapper.decodeSlotIds(prefs[Keys.WIDGET_PRESET_IDS])
         )
     }
 
     suspend fun getSnapshot(): UserPreferences = userPreferencesFlow.first()
 
     suspend fun isPresetsSeeded(): Boolean {
-        return context.hydroTrackDataStore.data.first()[Keys.PRESETS_SEEDED] ?: false
+        return dataStore.data.first()[Keys.PRESETS_SEEDED] ?: false
     }
 
     suspend fun markPresetsSeeded() {
-        context.hydroTrackDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.PRESETS_SEEDED] = true
         }
     }
@@ -68,7 +73,7 @@ class UserPreferencesDataStore(
         weightKg: Float,
         mlPerKgFactor: Int
     ) {
-        context.hydroTrackDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.WEIGHT_KG] = weightKg
             prefs[Keys.ML_PER_KG_FACTOR] = mlPerKgFactor
             prefs[Keys.IS_ONBOARDING_COMPLETED] = true
@@ -82,7 +87,7 @@ class UserPreferencesDataStore(
         trainingBonusMl: Int,
         heatBonusMl: Int
     ) {
-        context.hydroTrackDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.WEIGHT_KG] = weightKg
             prefs[Keys.ML_PER_KG_FACTOR] = mlPerKgFactor
             prefs[Keys.MIN_FLOOR_ML] = minFloorMl
@@ -97,7 +102,7 @@ class UserPreferencesDataStore(
         endTime: String,
         intervalMinutes: Int
     ) {
-        context.hydroTrackDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.NOTIFICATIONS_ENABLED] = enabled
             prefs[Keys.NOTIFICATION_START_TIME] = startTime
             prefs[Keys.NOTIFICATION_END_TIME] = endTime
@@ -106,12 +111,29 @@ class UserPreferencesDataStore(
     }
 
     suspend fun getLastReminderSentMillis(): Long? {
-        return context.hydroTrackDataStore.data.first()[Keys.LAST_REMINDER_SENT_MILLIS]
+        return dataStore.data.first()[Keys.LAST_REMINDER_SENT_MILLIS]
     }
 
     suspend fun setLastReminderSentMillis(timestampMillis: Long) {
-        context.hydroTrackDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[Keys.LAST_REMINDER_SENT_MILLIS] = timestampMillis
+        }
+    }
+
+    suspend fun getWidgetPresetIds(): List<Long?> {
+        return WidgetPresetMapper.decodeSlotIds(
+            dataStore.data.first()[Keys.WIDGET_PRESET_IDS]
+        )
+    }
+
+    suspend fun updateWidgetPresetIds(slotIds: List<Long?>) {
+        val encoded = WidgetPresetMapper.encodeSlotIds(slotIds)
+        dataStore.edit { prefs ->
+            if (encoded.isBlank()) {
+                prefs.remove(Keys.WIDGET_PRESET_IDS)
+            } else {
+                prefs[Keys.WIDGET_PRESET_IDS] = encoded
+            }
         }
     }
 }

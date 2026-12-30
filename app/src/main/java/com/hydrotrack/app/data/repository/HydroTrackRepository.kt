@@ -373,7 +373,11 @@ class HydroTrackRepository(
             effectiveByDate = effectiveByDate
         )
 
-        val presetSlots = WidgetPresetMapper.mapToSlots(getPresetsSnapshot(), maxSlots = 4)
+        val presetSlots = WidgetPresetMapper.mapToSlots(
+            presets = getPresetsSnapshot(),
+            configuredPresetIds = prefs.widgetPresetIds,
+            maxSlots = WidgetPresetMapper.DEFAULT_SLOT_COUNT
+        )
 
         return WidgetHydrationSnapshot(
             dateKey = dateKey,
@@ -428,8 +432,47 @@ class HydroTrackRepository(
         return savedId
     }
 
+    suspend fun updateWidgetPresetIds(slotIds: List<Long?>) {
+        val availablePresets = getPresetsSnapshot()
+        val resolvedIds = WidgetPresetMapper.resolveSlotPresets(
+            availablePresets = availablePresets,
+            configuredPresetIds = slotIds,
+            maxSlots = WidgetPresetMapper.DEFAULT_SLOT_COUNT
+        ).map { it.id }
+        preferencesDataStore.updateWidgetPresetIds(resolvedIds)
+        onHydrationDataChanged()
+    }
+
+    suspend fun syncWidgetSlotsWithAvailablePresets() {
+        val configuredIds = preferencesDataStore.getWidgetPresetIds()
+        if (configuredIds.isEmpty()) {
+            onHydrationDataChanged()
+            return
+        }
+        val resolvedIds = WidgetPresetMapper.resolveSlotPresets(
+            availablePresets = getPresetsSnapshot(),
+            configuredPresetIds = configuredIds,
+            maxSlots = WidgetPresetMapper.DEFAULT_SLOT_COUNT
+        ).map { it.id }
+        val encodedCurrent = WidgetPresetMapper.encodeSlotIds(configuredIds)
+        val encodedResolved = WidgetPresetMapper.encodeSlotIds(resolvedIds)
+        if (encodedCurrent != encodedResolved) {
+            preferencesDataStore.updateWidgetPresetIds(resolvedIds)
+        }
+        onHydrationDataChanged()
+    }
+
     suspend fun deletePreset(id: Long) {
         drinkPresetDao.deleteById(id)
+        val configuredIds = preferencesDataStore.getWidgetPresetIds()
+        if (id in configuredIds) {
+            val resolvedIds = WidgetPresetMapper.resolveSlotPresets(
+                availablePresets = getPresetsSnapshot(),
+                configuredPresetIds = configuredIds,
+                maxSlots = WidgetPresetMapper.DEFAULT_SLOT_COUNT
+            ).map { it.id }
+            preferencesDataStore.updateWidgetPresetIds(resolvedIds)
+        }
         onHydrationDataChanged()
     }
 

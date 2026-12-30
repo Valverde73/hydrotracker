@@ -11,7 +11,10 @@ import com.hydrotrack.app.domain.usecase.CalculateStreakUseCase
 import com.hydrotrack.app.domain.usecase.ShouldSendHydrationReminderUseCase
 import com.hydrotrack.app.notifications.HydrationNotificationHelper
 import com.hydrotrack.app.notifications.HydrationReminderScheduler
+import com.hydrotrack.app.update.ApkInstaller
+import com.hydrotrack.app.update.GitHubReleaseClient
 import com.hydrotrack.app.widget.WidgetUpdater
+import java.io.File
 
 class AppContainer(context: Context) {
 
@@ -33,6 +36,7 @@ class AppContainer(context: Context) {
     val calculateHydrationUseCase = CalculateHydrationUseCase()
     val calculateStreakUseCase = CalculateStreakUseCase()
     val shouldSendHydrationReminderUseCase = ShouldSendHydrationReminderUseCase()
+    val gitHubReleaseClient = GitHubReleaseClient()
 
     val repository: HydroTrackRepository by lazy {
         HydroTrackRepository(
@@ -62,5 +66,13 @@ class AppContainer(context: Context) {
             targetMl = targetMl,
             isTest = true
         )
+    }
+
+    suspend fun refreshAllWidgets() {
+        WidgetUpdater.updateAllWidgets(appContext)
+    }
+
+    fun updateApkDestinationFile(fileName: String): File {
+        return ApkInstaller.getApkFile(appContext, fileName)
     }
 }

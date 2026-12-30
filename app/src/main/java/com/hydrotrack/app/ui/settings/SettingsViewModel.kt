@@ -3,8 +3,12 @@ package com.hydrotrack.app.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.hydrotrack.app.BuildConfig
 import com.hydrotrack.app.data.repository.HydroTrackRepository
 import com.hydrotrack.app.domain.usecase.CalculateDailyGoalUseCase
+import com.hydrotrack.app.update.GitHubReleaseClient
+import com.hydrotrack.app.update.GitHubReleaseInfo
+import com.hydrotrack.app.update.UpdateCheckResult
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -14,7 +18,29 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
+
+sealed interface AppUpdateUiState {
+    data object Idle : AppUpdateUiState
+    data object Checking : AppUpdateUiState
+    data class UpToDate(val latestTag: String) : AppUpdateUiState
+    data class UpdateAvailable(val release: GitHubReleaseInfo) : AppUpdateUiState
+    data class Downloading(
+        val release: GitHubReleaseInfo,
+        val progressPercent: Int?,
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    ) : AppUpdateUiState
+    data class ReadyToInstall(
+        val release: GitHubReleaseInfo,
+        val apkFilePath: String
+    ) : AppUpdateUiState
+    data class Error(
+        val message: String,
+        val release: GitHubReleaseInfo? = null
+    ) : AppUpdateUiState
+}
 
 data class SettingsUiState(
     val isLoaded: Boolean = false,
@@ -29,14 +55,18 @@ data class SettingsUiState(
     val notificationEndTime: String = "22:00",
     val notificationIntervalMinutes: Int = 90,
     val validationError: String? = null,
-    val isSaving: Boolean = false
+    val isSaving: Boolean = false,
+    val currentVersionName: String = BuildConfig.VERSION_NAME,
+    val updateState: AppUpdateUiState = AppUpdateUiState.Idle
 )
 
 class SettingsViewModel(
     private val repository: HydroTrackRepository,
     private val calculateDailyGoal: CalculateDailyGoalUseCase,
     private val onSyncReminderSchedule: (Boolean) -> Unit,
-    private val onSendTestNotification: (effectiveMl: Int, targetMl: Int) -> Boolean
+    private val onSendTestNotification: (effectiveMl: Int, targetMl: Int) -> Boolean,
+    private val gitHubReleaseClient: GitHubReleaseClient,
+    private val resolveApkDestinationFile: (fileName: String) -> File
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -44,6 +74,9 @@ class SettingsViewModel(
 
     private val _messages = MutableSharedFlow<String>()
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _installApkEvents = MutableSharedFlow<String>()
+    val installApkEvents: SharedFlow<String> = _installApkEvents.asSharedFlow()
 
     init {
         viewModelScope.launch {
@@ -235,12 +268,94 @@ class SettingsViewModel(
         }
     }
 
+    fun checkForUpdates() {
+        val currentState = _uiState.value.updateState
+        if (currentState is AppUpdateUiState.Checking || currentState is AppUpdateUiState.Downloading) {
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(updateState = AppUpdateUiState.Checking) }
+            val result = gitHubReleaseClient.checkLatestRelease(BuildConfig.VERSION_NAME)
+            val newState = when (result) {
+                is UpdateCheckResult.UpdateAvailable -> AppUpdateUiState.UpdateAvailable(result.release)
+                is UpdateCheckResult.UpToDate -> AppUpdateUiState.UpToDate(result.latestTag)
+                is UpdateCheckResult.Error -> AppUpdateUiState.Error(result.message)
+            }
+            _uiState.update { it.copy(updateState = newState) }
+        }
+    }
+
+    fun downloadUpdate(release: GitHubReleaseInfo) {
+        if (_uiState.value.updateState is AppUpdateUiState.Downloading) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateState = AppUpdateUiState.Downloading(
+                        release = release,
+                        progressPercent = if (release.apkSizeBytes > 0L) 0 else null,
+                        downloadedBytes = 0L,
+                        totalBytes = release.apkSizeBytes
+                    )
+                )
+            }
+
+            val destination = resolveApkDestinationFile(release.apkFileName)
+            val result = gitHubReleaseClient.downloadApk(
+                downloadUrl = release.apkDownloadUrl,
+                destinationFile = destination,
+                expectedSizeBytes = release.apkSizeBytes,
+                onProgress = { downloaded, total, percent ->
+                    _uiState.update { state ->
+                        state.copy(
+                            updateState = AppUpdateUiState.Downloading(
+                                release = release,
+                                progressPercent = percent,
+                                downloadedBytes = downloaded,
+                                totalBytes = total
+                            )
+                        )
+                    }
+                }
+            )
+
+            result.fold(
+                onSuccess = { apkFile ->
+                    _uiState.update {
+                        it.copy(
+                            updateState = AppUpdateUiState.ReadyToInstall(
+                                release = release,
+                                apkFilePath = apkFile.absolutePath
+                            )
+                        )
+                    }
+                    _installApkEvents.emit(apkFile.absolutePath)
+                },
+                onFailure = { error ->
+                    val detail = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Error al descargar la actualización."
+                    _uiState.update {
+                        it.copy(
+                            updateState = AppUpdateUiState.Error(
+                                message = detail,
+                                release = release
+                            )
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     companion object {
         fun factory(
             repository: HydroTrackRepository,
             calculateDailyGoal: CalculateDailyGoalUseCase,
             onSyncReminderSchedule: (Boolean) -> Unit,
-            onSendTestNotification: (effectiveMl: Int, targetMl: Int) -> Boolean
+            onSendTestNotification: (effectiveMl: Int, targetMl: Int) -> Boolean,
+            gitHubReleaseClient: GitHubReleaseClient,
+            resolveApkDestinationFile: (fileName: String) -> File
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -248,7 +363,9 @@ class SettingsViewModel(
                     repository = repository,
                     calculateDailyGoal = calculateDailyGoal,
                     onSyncReminderSchedule = onSyncReminderSchedule,
-                    onSendTestNotification = onSendTestNotification
+                    onSendTestNotification = onSendTestNotification,
+                    gitHubReleaseClient = gitHubReleaseClient,
+                    resolveApkDestinationFile = resolveApkDestinationFile
                 ) as T
             }
         }

@@ -10,5 +10,6 @@ data class UserPreferences(
     val notificationsEnabled: Boolean = false,
     val notificationStartTime: String = "08:30",
     val notificationEndTime: String = "22:00",
-    val notificationIntervalMinutes: Int = 90
+    val notificationIntervalMinutes: Int = 90,
+    val widgetPresetIds: List<Long?> = emptyList()
 )

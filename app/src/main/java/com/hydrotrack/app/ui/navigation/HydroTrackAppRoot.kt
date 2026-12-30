@@ -42,6 +42,8 @@ import com.hydrotrack.app.ui.onboarding.OnboardingScreen
 import com.hydrotrack.app.ui.onboarding.OnboardingViewModel
 import com.hydrotrack.app.ui.settings.SettingsScreen
 import com.hydrotrack.app.ui.settings.SettingsViewModel
+import com.hydrotrack.app.ui.settings.WidgetCustomizationScreen
+import com.hydrotrack.app.ui.settings.WidgetCustomizationViewModel
 
 private enum class TopLevelDestination(
     val label: String,
@@ -87,6 +89,7 @@ fun HydroTrackAppRoot(
     }
 
     var selectedDestination by rememberSaveable { mutableStateOf(TopLevelDestination.HOME) }
+    var showWidgetCustomization by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val homeViewModel: HomeViewModel = viewModel(
@@ -100,9 +103,26 @@ fun HydroTrackAppRoot(
             repository = appContainer.repository,
             calculateDailyGoal = appContainer.calculateDailyGoalUseCase,
             onSyncReminderSchedule = appContainer::syncReminderSchedule,
-            onSendTestNotification = appContainer::sendTestNotification
+            onSendTestNotification = appContainer::sendTestNotification,
+            gitHubReleaseClient = appContainer.gitHubReleaseClient,
+            resolveApkDestinationFile = appContainer::updateApkDestinationFile
         )
     )
+    val widgetCustomizationViewModel: WidgetCustomizationViewModel = viewModel(
+        factory = WidgetCustomizationViewModel.factory(
+            repository = appContainer.repository,
+            onForceWidgetRefresh = appContainer::refreshAllWidgets
+        )
+    )
+
+    if (selectedDestination == TopLevelDestination.SETTINGS && showWidgetCustomization) {
+        WidgetCustomizationScreen(
+            viewModel = widgetCustomizationViewModel,
+            onNavigateBack = { showWidgetCustomization = false },
+            modifier = modifier
+        )
+        return
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
@@ -116,7 +136,12 @@ fun HydroTrackAppRoot(
                     TopLevelDestination.entries.forEach { destination ->
                         NavigationRailItem(
                             selected = selectedDestination == destination,
-                            onClick = { selectedDestination = destination },
+                            onClick = {
+                                selectedDestination = destination
+                                if (destination != TopLevelDestination.SETTINGS) {
+                                    showWidgetCustomization = false
+                                }
+                            },
                             icon = { Icon(destination.icon, contentDescription = destination.label) },
                             label = { Text(destination.label) }
                         )
@@ -133,7 +158,12 @@ fun HydroTrackAppRoot(
                             TopLevelDestination.entries.forEach { destination ->
                                 NavigationBarItem(
                                     selected = selectedDestination == destination,
-                                    onClick = { selectedDestination = destination },
+                                    onClick = {
+                                        selectedDestination = destination
+                                        if (destination != TopLevelDestination.SETTINGS) {
+                                            showWidgetCustomization = false
+                                        }
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = destination.icon,
@@ -162,7 +192,8 @@ fun HydroTrackAppRoot(
                     TopLevelDestination.SETTINGS -> SettingsScreen(
                         viewModel = settingsViewModel,
                         snackbarHostState = snackbarHostState,
-                        contentPadding = innerPadding
+                        contentPadding = innerPadding,
+                        onOpenWidgetCustomization = { showWidgetCustomization = true }
                     )
                 }
             }
